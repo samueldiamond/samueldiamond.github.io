@@ -23,22 +23,23 @@ jobs:
         run: |
           mkdir -p data
 
-          # Fetch Goodreads currently-reading
-          echo "Fetching Goodreads currently-reading..."
-          curl -s "https://www.goodreads.com/review/list_rss/197659966?key=CT9AFJGT0_Ay5OmHR1mobm_6SkzbKOcRqvgKYNZ913_DgXUa&shelf=currently-reading" \
-            -o data/goodreads-currently-reading.xml || echo "Failed to fetch currently-reading"
+          # Keep the existing file unless the download is a real RSS feed,
+          # so an error page from the source never replaces good data.
+          fetch_feed() {
+            echo "Fetching $2..."
+            tmp=$(mktemp)
+            if curl -sfL "$1" -o "$tmp" && grep -q "<rss" "$tmp"; then
+              mv "$tmp" "$2"
+            else
+              echo "::warning::$2 not updated: download was not an RSS feed"
+              rm -f "$tmp"
+            fi
+          }
 
-          # Fetch Goodreads read
-          echo "Fetching Goodreads read..."
-          curl -s "https://www.goodreads.com/review/list_rss/197659966?key=CT9AFJGT0_Ay5OmHR1mobm_6SkzbKOcRqvgKYNZ913_DgXUa&shelf=read" \
-            -o data/goodreads-read.xml || echo "Failed to fetch read"
+          fetch_feed "https://www.goodreads.com/review/list_rss/197659966?key=CT9AFJGT0_Ay5OmHR1mobm_6SkzbKOcRqvgKYNZ913_DgXUa&shelf=currently-reading" data/goodreads-currently-reading.xml
+          fetch_feed "https://www.goodreads.com/review/list_rss/197659966?key=CT9AFJGT0_Ay5OmHR1mobm_6SkzbKOcRqvgKYNZ913_DgXUa&shelf=read" data/goodreads-read.xml
+          fetch_feed "https://letterboxd.com/sdiamond/rss/" data/letterboxd.xml
 
-          # Fetch Letterboxd
-          echo "Fetching Letterboxd..."
-          curl -s "https://letterboxd.com/sdiamond/rss/" \
-            -o data/letterboxd.xml || echo "Failed to fetch Letterboxd"
-
-          echo "Feeds fetched successfully"
           ls -lh data/
 
       - name: Commit and push if changed
