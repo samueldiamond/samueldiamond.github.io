@@ -142,313 +142,80 @@
     </div>
 
     <script>
-        let currentlyReading = [];
-        let readBooks = [];
+        const escapeHtml = (text) => String(text ?? '').replace(/[&<>"']/g, (c) => (
+            { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
+        ));
 
-        // Improve Goodreads image quality
-        function improveImageUrl(url) {
-            if (!url) return '';
-            // Goodreads images often have size parameters - replace with larger size
-            return url.replace(/_SX\d+_/, '_SX200_').replace(/_SY\d+_/, '_SY300_');
-        }
+        // Dates in books.json are YYYY-MM-DD; parse as local dates so they don't shift a day.
+        const parseDate = (iso) => {
+            const [y, m, d] = iso.split('-').map(Number);
+            return new Date(y, m - 1, d);
+        };
 
-        // Fetch books from a specific shelf - using static files updated by GitHub Actions
-        async function fetchShelf(shelfName) {
-            // Fetch from local XML files (updated hourly by GitHub Actions)
-            const url = `/data/goodreads-${shelfName}.xml?t=${Date.now()}`;
-
-            console.log(`Fetching ${shelfName} from static file...`);
-            const response = await fetch(url);
-
-            if (!response.ok) {
-                throw new Error(`Failed to load ${shelfName}: ${response.status}`);
-            }
-
-            const text = await response.text();
-            console.log(`✓ Loaded ${shelfName} (${text.length} chars)`);
-            return text;
-        }
-
-        // Parse RSS feed and extract book data
         async function loadBooks() {
+            const list = document.getElementById('bookList');
             try {
-                // Fetch both shelves
-                document.getElementById('bookList').innerHTML = '<p style="color: #666;">Loading books...</p>';
-
-                const [currentlyReadingText, readText] = await Promise.all([
-                    fetchShelf('currently-reading'),
-                    fetchShelf('read')
-                ]);
-
-                // Parse both feeds
-                const parser = new DOMParser();
-
-                currentlyReading = parseBookFeed(parser.parseFromString(currentlyReadingText, 'text/xml'));
-                readBooks = parseBookFeed(parser.parseFromString(readText, 'text/xml'));
-
-                console.log('Currently reading books:', currentlyReading.length);
-                console.log('Read books:', readBooks.length);
-
-                // Sort read books by read date (most recent first)
-                readBooks.sort((a, b) => b.timestamp - a.timestamp);
-
-                displayBooks();
+                const response = await fetch(`/data/books.json?t=${Date.now()}`);
+                if (!response.ok) throw new Error(response.status);
+                const { currentlyReading = [], read = [] } = await response.json();
+                read.sort((a, b) => b.finished.localeCompare(a.finished));
+                list.innerHTML = renderBooks(currentlyReading, read);
             } catch (error) {
                 console.error('Error loading books:', error);
-                document.getElementById('bookList').innerHTML = `
-                    <p style="color: #666;">Unable to load books</p>
-                    <p style="color: #555; font-size: 12px; margin-top: 10px;">
-                        try refreshing the page<br>
-                        error: ${error.message || 'unknown error'}
-                    </p>
-                `;
+                list.innerHTML = '<p style="color: #666;">Unable to load books</p>';
             }
         }
 
-        // Parse a book feed XML
-        function parseBookFeed(xml) {
-            const books = [];
-
-            // Check for parse errors
-            const parseError = xml.querySelector('parsererror');
-            if (parseError) {
-                console.error('Failed to parse RSS feed');
-                return books;
-            }
-
-            const items = xml.querySelectorAll('item');
-            console.log(`Found ${items.length} items in feed`);
-
-            items.forEach((item, index) => {
-                console.log(`\n=== Processing item ${index + 1} ===`);
-                const title = item.querySelector('title')?.textContent || '';
-                const link = item.querySelector('link')?.textContent || '';
-                const description = item.querySelector('description')?.textContent || '';
-                const pubDate = item.querySelector('pubDate')?.textContent || '';
-
-                console.log('Raw title:', title);
-                console.log('Raw description (first 200 chars):', description.substring(0, 200));
-
-                // Log all available tags in the item
-                const allTags = Array.from(item.children).map(child => child.tagName);
-                console.log('Available XML tags:', allTags.join(', '));
-
-                // Extract book details from description HTML
-                const tempDiv = document.createElement('div');
-                tempDiv.innerHTML = description;
-
-                // Extract author from title (Goodreads format: "Title by Author")
-                let bookTitle = title;
-                let author = '';
-
-                // First, check for author/creator tags in the RSS item
-                const authorTag = item.querySelector('author_name')?.textContent ||
-                                 item.querySelector('author')?.textContent ||
-                                 item.querySelector('dc\\:creator')?.textContent ||
-                                 item.querySelector('creator')?.textContent || '';
-                if (authorTag) {
-                    author = authorTag.trim();
-                }
-
-                // Try to extract from title if no author tag
-                if (!author) {
-                    const byMatch = title.match(/^(.+?)\s+by\s+(.+)$/i);
-                    if (byMatch) {
-                        bookTitle = byMatch[1].trim();
-                        author = byMatch[2].trim();
-                    }
-                }
-
-                // If still no author, search in description HTML for bold/strong tags
-                if (!author) {
-                    const authorLinks = tempDiv.querySelectorAll('a[href*="/author/"]');
-                    if (authorLinks.length > 0) {
-                        author = authorLinks[0].textContent.trim();
-                    }
-                }
-
-                // If still no author, look for bold text that might be the author
-                if (!author) {
-                    const strongTags = tempDiv.querySelectorAll('strong, b');
-                    for (const tag of strongTags) {
-                        const text = tag.textContent.trim();
-                        // Author names are typically 2-50 characters
-                        if (text.length >= 2 && text.length < 50 && !text.match(/\d{4}/) && !text.toLowerCase().includes('rating')) {
-                            author = text;
-                            break;
-                        }
-                    }
-                }
-
-                // If still no author, try text patterns in description
-                const descText = tempDiv.textContent || '';
-                if (!author) {
-                    const authorPatterns = [
-                        /by\s+([^\n(]+?)(?:\s+\(|$)/i,
-                        /author[:\s]+([^\n]+?)(?:\.|$)/i
-                    ];
-
-                    for (const pattern of authorPatterns) {
-                        const match = descText.match(pattern);
-                        if (match && match[1]) {
-                            author = match[1].trim();
-                            // Clean up common suffixes and prefixes
-                            author = author.replace(/\s*\(.*?\)\s*/g, '').trim();
-                            if (author.length > 0 && author.length < 100) {
-                                break;
-                            } else {
-                                author = '';
-                            }
-                        }
-                    }
-                }
-
-                // Try to extract publication year from description
-                const yearMatch = descText.match(/published[:\s]+(\d{4})/i) ||
-                                 descText.match(/\((\d{4})\)/) ||
-                                 descText.match(/\b(19|20)\d{2}\b/);
-                const publicationYear = yearMatch ? yearMatch[1] : '';
-
-                // Extract book cover image and improve quality
-                let coverUrl = '';
-                const imgElement = tempDiv.querySelector('img');
-                if (imgElement) {
-                    coverUrl = improveImageUrl(imgElement.getAttribute('src') || '');
-
-                    // Try to extract author from image alt text if we don't have it yet
-                    if (!author) {
-                        const altText = imgElement.getAttribute('alt') || '';
-                        // Alt text format is often "Book Title by Author Name"
-                        const altMatch = altText.match(/by\s+(.+?)(?:\s*$)/i);
-                        if (altMatch) {
-                            author = altMatch[1].trim();
-                        }
-                    }
-                }
-
-                // Extract review text from user_review XML tag
-                let review = item.querySelector('user_review')?.textContent?.trim() || '';
-
-                // Get actual read date from user_read_at (for finished books) or use pubDate as fallback
-                const userReadAt = item.querySelector('user_read_at')?.textContent?.trim() || '';
-                const dateToUse = userReadAt || pubDate;
-
-                // Format date read
-                const readDate = new Date(dateToUse);
-                const readYear = readDate.getFullYear();
-                const readDateStr = readDate.toLocaleDateString('en-US', {
-                    month: 'short',
-                    day: 'numeric',
-                    year: 'numeric'
-                });
-
-                // Debug logging
-                console.log('FINAL EXTRACTED DATA:', {
-                    title: bookTitle,
-                    author: author || 'NO AUTHOR FOUND',
-                    publicationYear: publicationYear || 'NO YEAR',
-                    hasCover: !!coverUrl,
-                    hasReview: !!review
-                });
-
-                books.push({
-                    title: bookTitle,
-                    author: author,
-                    publicationYear: publicationYear,
-                    coverUrl: coverUrl,
-                    review: review,
-                    readDate: readDateStr,
-                    readYear: readYear,
-                    link: link,
-                    timestamp: readDate.getTime()
-                });
-            });
-
-            return books;
-        }
-
-        // Display books in separate sections
-        function displayBooks() {
+        function renderBooks(currentlyReading, read) {
             let html = '';
 
-            // Currently Reading section
             if (currentlyReading.length > 0) {
                 html += '<div class="section-title">Currently reading</div>';
-                html += currentlyReading.map(book => formatBook(book)).join('');
+                html += currentlyReading.map((book) => formatBook(book, book.started)).join('');
             }
 
-            // Read section with month dividers
-            if (readBooks.length > 0) {
+            if (read.length > 0) {
                 html += '<div class="section-title">Read</div>';
-
                 let currentMonth = '';
-                readBooks.forEach(book => {
-                    // Get month and year from read date
-                    const readDate = new Date(book.timestamp);
-                    const monthYear = readDate.toLocaleDateString('en-US', {
-                        month: 'long',
-                        year: 'numeric'
-                    });
-
-                    // Add month divider if we're in a new month
+                read.forEach((book) => {
+                    const monthYear = parseDate(book.finished).toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
                     if (monthYear !== currentMonth) {
                         currentMonth = monthYear;
                         html += `<div class="month-divider">${monthYear}</div>`;
                     }
-
-                    html += formatBook(book);
+                    html += formatBook(book, book.finished);
                 });
             }
 
-            if (currentlyReading.length === 0 && readBooks.length === 0) {
-                html = '<p style="color: #666;">No books found</p>';
-            }
-
-            document.getElementById('bookList').innerHTML = html;
+            return html || '<p style="color: #666;">No books found</p>';
         }
 
-        // Format a book entry
-        function formatBook(book) {
+        function formatBook(book, date) {
+            const title = escapeHtml(book.title);
             let entry = '<div class="book-entry">';
 
-            // Add cover if available
-            if (book.coverUrl) {
-                entry += `<img src="${book.coverUrl}" class="book-cover" alt="${book.title} cover">`;
+            if (book.cover) {
+                entry += `<img src="${escapeHtml(book.cover)}" class="book-cover" alt="${title} cover" loading="lazy">`;
             }
 
-            // Book info container
             entry += '<div class="book-info">';
+            entry += book.link
+                ? `<a href="${escapeHtml(book.link)}" target="_blank" rel="noopener" class="book-title">${title}</a>`
+                : `<span class="book-title">${title}</span>`;
 
-            // Title (clickable to Goodreads)
-            if (book.link) {
-                entry += `<a href="${book.link}" target="_blank" class="book-title">${book.title}</a>`;
-            } else {
-                entry += `<span class="book-title">${book.title}</span>`;
+            const details = [book.author, book.year].filter(Boolean).map(escapeHtml);
+            if (details.length > 0) {
+                entry += `<div class="book-details">${details.join(', ')}</div>`;
             }
 
-            // Author and publication year line
-            const detailsParts = [];
-            if (book.author) detailsParts.push(book.author);
-            if (book.publicationYear) detailsParts.push(book.publicationYear);
-
-            if (detailsParts.length > 0) {
-                entry += `<div class="book-details">${detailsParts.join(', ')}</div>`;
+            if (date) {
+                const dateStr = parseDate(date).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+                entry += `<div class="book-meta">${dateStr}</div>`;
             }
 
-            // Review text if available
-            if (book.review) {
-                entry += `<div class="book-review">${book.review}</div>`;
-            }
-
-            // Read date
-            entry += `<div class="book-meta">${book.readDate}</div>`;
-
-            entry += '</div></div>';
-
-            return entry;
+            return entry + '</div></div>';
         }
 
-        // Load books on page load
         loadBooks();
     </script>
 

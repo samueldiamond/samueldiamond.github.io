@@ -36,8 +36,6 @@ jobs:
             fi
           }
 
-          fetch_feed "https://www.goodreads.com/review/list_rss/197659966?key=CT9AFJGT0_Ay5OmHR1mobm_6SkzbKOcRqvgKYNZ913_DgXUa&shelf=currently-reading" data/goodreads-currently-reading.xml
-          fetch_feed "https://www.goodreads.com/review/list_rss/197659966?key=CT9AFJGT0_Ay5OmHR1mobm_6SkzbKOcRqvgKYNZ913_DgXUa&shelf=read" data/goodreads-read.xml
           fetch_feed "https://letterboxd.com/sdiamond/rss/" data/letterboxd.xml
 
           ls -lh data/
