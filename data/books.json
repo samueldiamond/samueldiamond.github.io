@@ -1,5 +1,14 @@
 {
-  "currentlyReading": [],
+  "currentlyReading": [
+    {
+      "title": "John Maynard Keynes 1883–1946: Economist, Philosopher, Statesman",
+      "author": "Robert Skidelsky",
+      "year": "2003",
+      "cover": "https://m.media-amazon.com/images/S/compressed.photo.goodreads.com/books/1309209388i/87062.jpg",
+      "link": "https://www.goodreads.com/book/show/87062",
+      "started": "2026-12-10"
+    }
+  ],
   "read": [
     {
       "title": "Arendal (Morgenstjernen, #5)",
