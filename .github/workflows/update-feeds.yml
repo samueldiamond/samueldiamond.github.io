@@ -23,20 +23,15 @@ jobs:
         run: |
           mkdir -p data
 
-          # Keep the existing file unless the download is a real RSS feed,
-          # so an error page from the source never replaces good data.
-          fetch_feed() {
-            echo "Fetching $2..."
-            tmp=$(mktemp)
-            if curl -sfL "$1" -o "$tmp" && grep -q "<rss" "$tmp"; then
-              mv "$tmp" "$2"
-            else
-              echo "::warning::$2 not updated: download was not an RSS feed"
-              rm -f "$tmp"
-            fi
-          }
-
-          fetch_feed "https://letterboxd.com/sdiamond/rss/" data/letterboxd.xml
+          # Letterboxd's feed only holds recent entries, so merge it into the
+          # saved archive. An error page instead of a feed leaves the archive alone.
+          tmp=$(mktemp)
+          if curl -sfL "https://letterboxd.com/sdiamond/rss/" -o "$tmp" && grep -q "<rss" "$tmp"; then
+            python3 scripts/merge_letterboxd.py "$tmp" data/letterboxd.xml
+          else
+            echo "::warning::data/letterboxd.xml not updated: download was not an RSS feed"
+          fi
+          rm -f "$tmp"
 
           ls -lh data/
 
