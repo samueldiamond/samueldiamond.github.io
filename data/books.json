@@ -1,6 +1,14 @@
 {
   "currentlyReading": [
     {
+      "title": "The Dark Forest (Remembrance of Earth’s Past, #2)",
+      "author": "Liu Cixin",
+      "year": "2008",
+      "cover": "https://m.media-amazon.com/images/S/compressed.photo.goodreads.com/books/1412064931i/23168817.jpg",
+      "link": "https://www.goodreads.com/book/show/23168817",
+      "started": "2026-12-31"
+    },
+    {
       "title": "John Maynard Keynes 1883–1946: Economist, Philosopher, Statesman",
       "author": "Robert Skidelsky",
       "year": "2003",
@@ -10,6 +18,14 @@
     }
   ],
   "read": [
+    {
+      "title": "The Three-Body Problem (Remembrance of Earth’s Past, #1)",
+      "author": "Liu Cixin",
+      "year": "2006",
+      "cover": "https://m.media-amazon.com/images/S/compressed.photo.goodreads.com/books/1415428227i/20518872.jpg",
+      "link": "https://www.goodreads.com/book/show/20518872",
+      "finished": "2026-12-30"
+    },
     {
       "title": "Arendal (Morgenstjernen, #5)",
       "author": "Karl Ove Knausgård",
